@@ -1486,6 +1486,91 @@ partial_check_test() ->
     ),
     ok.
 
+serializable_union_container_shape_test() ->
+    Sc = #{
+        roots => [
+            {topics, hoconsc:mk(hoconsc:union([binary(), hoconsc:array(binary())]))},
+            {options, hoconsc:mk(hoconsc:union([off, hoconsc:ref("options")]))},
+            {text_or_numbers, hoconsc:mk(hoconsc:union([binary(), hoconsc:array(integer())]))}
+        ],
+        fields => #{
+            "options" => [
+                {count, hoconsc:mk(integer(), #{aliases => [old_count]})},
+                {enabled, hoconsc:mk(boolean(), #{default => true})}
+            ]
+        }
+    },
+    Conf = #{
+        <<"topics">> => [],
+        <<"options">> => #{<<"old_count">> => 3},
+        <<"text_or_numbers">> => [65, 66]
+    },
+    Expected = #{
+        <<"topics">> => [],
+        <<"options">> => #{<<"count">> => 3, <<"enabled">> => true},
+        <<"text_or_numbers">> => <<"AB">>
+    },
+    ?assertEqual(Expected, hocon_tconf:make_serializable(Sc, Conf, #{})),
+    Partial = Expected#{<<"options">> => #{<<"count">> => 3}},
+    ?assertEqual(
+        Partial,
+        hocon_tconf:check_plain(Sc, Conf, #{partial => true, make_serializable => true})
+    ),
+    Scalar = #{<<"topics">> => <<"one/+">>, <<"options">> => <<"off">>},
+    ?assertEqual(Scalar, hocon_tconf:make_serializable(Sc, Scalar, #{})),
+    ?assertEqual(
+        Scalar#{<<"topics">> => [<<"one/+">>, <<"two/#">>]},
+        hocon_tconf:make_serializable(
+            Sc, Scalar#{<<"topics">> => [<<"one/+">>, <<"two/#">>]}, #{}
+        )
+    ).
+
+serializable_union_array_sentinel_test() ->
+    Sc = #{
+        roots => [
+            {scopes, hoconsc:mk(hoconsc:union([unset, hoconsc:array(binary())]))},
+            {fields, hoconsc:mk(hoconsc:union([all, hoconsc:array(binary())]))},
+            {nodes, hoconsc:mk(hoconsc:union([binary(), hoconsc:array(atom())]))}
+        ]
+    },
+    ?assertEqual(
+        #{<<"scopes">> => [], <<"fields">> => [], <<"nodes">> => [<<"node_a">>]},
+        hocon_tconf:make_serializable(
+            Sc,
+            #{<<"scopes">> => [], <<"fields">> => [], <<"nodes">> => [node_a]},
+            #{}
+        )
+    ),
+    Sentinels = #{<<"scopes">> => <<"unset">>, <<"fields">> => <<"all">>},
+    ?assertEqual(Sentinels, hocon_tconf:make_serializable(Sc, Sentinels, #{})).
+
+serializable_union_rich_array_test() ->
+    Sc = #{
+        roots => [
+            {data, hoconsc:mk(hoconsc:union([binary(), hoconsc:array(integer())]))}
+        ]
+    },
+    Opts = #{make_serializable => true, return_plain => true},
+    {ok, Array} = hocon:binary("data = [65, 66]", #{format => richmap}),
+    {ok, Text} = hocon:binary("data = AB", #{format => richmap}),
+    ?assertEqual(#{<<"data">> => [65, 66]}, hocon_tconf:check(Sc, Array, Opts)),
+    ?assertEqual(#{<<"data">> => <<"AB">>}, hocon_tconf:check(Sc, Text, Opts)).
+
+serializable_union_array_elements_test() ->
+    Sc = #{
+        roots => [
+            {items,
+                hoconsc:mk(
+                    hoconsc:union([binary(), hoconsc:array(hoconsc:ref("item"))])
+                )}
+        ],
+        fields => #{"item" => [{size, hoconsc:mk(integer(), #{default => 1})}]}
+    },
+    ?assertEqual(
+        #{<<"items">> => [#{<<"size">> => 1}]},
+        hocon_tconf:make_serializable(Sc, #{<<"items">> => [#{}]}, #{})
+    ).
+
 %% a partial check keeps a union value that does not select a member
 partial_check_union_test() ->
     Selector = fun
