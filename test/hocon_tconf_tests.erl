@@ -1571,6 +1571,37 @@ serializable_union_array_elements_test() ->
         hocon_tconf:make_serializable(Sc, #{<<"items">> => [#{}]}, #{})
     ).
 
+serializable_nested_union_object_precedence_test() ->
+    Type = hoconsc:union([
+        hoconsc:union([hoconsc:union([hoconsc:ref("first")])]),
+        hoconsc:ref("second")
+    ]),
+    Sc = #{
+        roots => [{data, hoconsc:mk(Type)}],
+        fields => #{
+            "first" => [{first, hoconsc:mk(boolean(), #{default => true})}],
+            "second" => [{second, hoconsc:mk(boolean(), #{default => true})}]
+        }
+    },
+    ?assertEqual(
+        #{<<"data">> => #{<<"first">> => true}},
+        hocon_tconf:make_serializable(Sc, #{<<"data">> => #{}}, #{})
+    ).
+
+serializable_nested_union_array_test() ->
+    Type = hoconsc:union([
+        binary(),
+        hoconsc:union([binary(), hoconsc:union([hoconsc:array(integer())])])
+    ]),
+    Sc = #{roots => [{data, hoconsc:mk(Type)}]},
+    Empty = #{<<"data">> => []},
+    ?assertEqual(Empty, hocon_tconf:make_serializable(Sc, Empty, #{})),
+    {ok, Rich} = hocon:binary("data = [65, 66]", #{format => richmap}),
+    ?assertEqual(
+        #{<<"data">> => [65, 66]},
+        hocon_tconf:check(Sc, Rich, #{make_serializable => true, return_plain => true})
+    ).
+
 %% a partial check keeps a union value that does not select a member
 partial_check_union_test() ->
     Selector = fun

@@ -925,13 +925,23 @@ prefer_union_members(Types, MatchesShape) ->
     {Matching, Rest} = lists:partition(MatchesShape, Types),
     Matching ++ Rest.
 
-is_object_member(?MAP(_, _)) -> true;
-is_object_member(?REF(_)) -> true;
-is_object_member(?R_REF(_, _)) -> true;
-is_object_member(Ref) -> is_list(Ref).
+is_object_member(?MAP(_, _)) ->
+    true;
+is_object_member(?REF(_)) ->
+    true;
+is_object_member(?R_REF(_, _)) ->
+    true;
+is_object_member(?UNION(Members, _)) when is_list(Members) ->
+    lists:any(fun is_object_member/1, Members);
+is_object_member(Ref) ->
+    is_list(Ref).
 
-is_array_member(?ARRAY(_)) -> true;
-is_array_member(_) -> false.
+is_array_member(?ARRAY(_)) ->
+    true;
+is_array_member(?UNION(Members, _)) when is_list(Members) ->
+    lists:any(fun is_array_member/1, Members);
+is_array_member(_) ->
+    false.
 
 do_map_union([], _TypeCheck, PerTypeResult, Opts) ->
     case maps:size(PerTypeResult) of
