@@ -885,6 +885,12 @@ select_union_members(Types, undefined, _Opts) ->
     %% If the enclosing schema is nullable (required=false),
     %% then the type check will pass against the very first union member
     [hd(hoconsc:union_members(Types))];
+select_union_members(
+    Types, #{?HOCON_T := array, ?HOCON_V := Value}, #{make_serializable := true, format := richmap}
+) when is_list(Types), is_list(Value) ->
+    prefer_union_members(Types, fun is_array_member/1);
+select_union_members(Types, Value, #{make_serializable := true} = Opts) when is_list(Types) ->
+    prioritize_serializable_members(Types, ensure_plain2(Value, Opts));
 select_union_members(Types, _Value, _Opts) when is_list(Types) ->
     Types;
 select_union_members(Types, Value, Opts) when is_function(Types) ->
@@ -898,6 +904,44 @@ select_union_members(Types, Value, Opts) when is_function(Types) ->
             %% if unexpected value is received
             throw({select_union_members, Reason, St})
     end.
+
+%% Serialization does not run primitive validators, so a scalar can otherwise
+%% claim a container before the member that knows how to walk it.
+prioritize_serializable_members(Types, Value) when is_map(Value) ->
+    prefer_union_members(Types, fun is_object_member/1);
+prioritize_serializable_members(Types, []) ->
+    prefer_union_members(Types, fun is_array_member/1);
+prioritize_serializable_members(Types, Value) when is_list(Value) ->
+    %% A nonempty printable list may be a legacy charlist. Keep its declared
+    %% precedence since a plain Erlang list does not distinguish the two.
+    case io_lib:printable_unicode_list(Value) of
+        true -> Types;
+        false -> prefer_union_members(Types, fun is_array_member/1)
+    end;
+prioritize_serializable_members(Types, _Value) ->
+    Types.
+
+prefer_union_members(Types, MatchesShape) ->
+    {Matching, Rest} = lists:partition(MatchesShape, Types),
+    Matching ++ Rest.
+
+is_object_member(?MAP(_, _)) ->
+    true;
+is_object_member(?REF(_)) ->
+    true;
+is_object_member(?R_REF(_, _)) ->
+    true;
+is_object_member(?UNION(Members, _)) when is_list(Members) ->
+    lists:any(fun is_object_member/1, Members);
+is_object_member(Ref) ->
+    is_list(Ref).
+
+is_array_member(?ARRAY(_)) ->
+    true;
+is_array_member(?UNION(Members, _)) when is_list(Members) ->
+    lists:any(fun is_array_member/1, Members);
+is_array_member(_) ->
+    false.
 
 do_map_union([], _TypeCheck, PerTypeResult, Opts) ->
     case maps:size(PerTypeResult) of

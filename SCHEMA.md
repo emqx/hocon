@@ -98,6 +98,13 @@ A union type is in some contexts `one_of` types.
 When data is validated against the schema (recursively), the code enumerates
 the union member types in the defined order until the given data matches any of the union member.
 
+When serializing a union declared as a list, HOCON first tries members that
+match an explicit array or object shape. This lets the serializer preserve
+empty arrays and process nested fields without running primitive validators.
+The order of equally suitable members is unchanged. A nonempty printable
+Erlang list without source type metadata can still represent a legacy string,
+so it keeps the declared order. Function-based union selectors are unchanged.
+
 ### Config generation
 
 When starting a Erlang node it usually requires a system configuration file, (usually named `sys.config`),
